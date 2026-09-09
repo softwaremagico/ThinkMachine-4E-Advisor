@@ -27,6 +27,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -60,8 +61,12 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
     private File characterSheetAsPdf;
     private View root;
     private LinearLayout layout;
+    private FloatingActionButton shareButton;
+    private View generationOverlay;
+    private ProgressBar generationProgress;
     private final ExecutorService backgroundExecutor = Executors.newSingleThreadExecutor();
     private int latestRenderRequestId = 0;
+    private volatile boolean loadingInProgress;
 
     protected abstract View getFragmentView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container);
 
@@ -75,9 +80,11 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
         root = getFragmentView(inflater, container);
         mViewModel = new ViewModelProvider(this).get(CharacterPdfViewModel.class);
         layout = root.findViewById(R.id.content);
+        generationOverlay = root.findViewById(R.id.pdf_generation_overlay);
+        generationProgress = root.findViewById(R.id.pdf_generation_progress);
 
-        final FloatingActionButton fab = root.findViewById(R.id.share);
-        fab.setOnClickListener(view -> sharePdf());
+        shareButton = root.findViewById(R.id.share);
+        shareButton.setOnClickListener(view -> sharePdf());
 
         // Render when the view has a measured width to avoid empty/blank bitmaps.
         root.post(this::initData);
@@ -89,6 +96,7 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
             return;
         }
 
+        setLoadingInProgress(true);
         layout.removeAllViews();
         final int targetWidth = layout.getWidth() > 0 ? layout.getWidth() : root.getResources().getDisplayMetrics().widthPixels;
         final int requestId = ++latestRenderRequestId;
@@ -102,12 +110,14 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
                 }
                 if (pdfBytes.length == 0) {
                     AdvisorLog.warning(this.getClass(), "Unable to render PDF. Generated PDF is empty.");
+                    root.post(() -> setLoadingInProgress(false));
                     return;
                 }
 
                 final List<Bitmap> images = pdfRender(pdfBytes, targetWidth);
                 root.post(() -> {
                     if (!isAdded() || layout == null || requestId != latestRenderRequestId) {
+                        setLoadingInProgress(false);
                         return;
                     }
                     for (Bitmap image : images) {
@@ -120,9 +130,11 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
                             layout.addView(imageView);
                         }
                     }
+                    setLoadingInProgress(false);
                 });
             } catch (IOException e) {
                 AdvisorLog.errorMessage(this.getClass(), e);
+                root.post(() -> setLoadingInProgress(false));
             }
         });
     }
@@ -133,12 +145,17 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
         if (context == null) {
             return;
         }
+        if (loadingInProgress) {
+            return;
+        }
+        setLoadingInProgress(true);
 
         final var selectedCharacter = CharacterManager.getSelectedCharacter();
         final String characterName = CharacterExportUtils.getSafeCharacterName(selectedCharacter);
         final File imagePath = new File(context.getCacheDir(), "pdf");
         if (!imagePath.exists() && !imagePath.mkdirs()) {
             AdvisorLog.warning(this.getClass(), "Unable to create PDF export folder '{}'.", imagePath);
+            setLoadingInProgress(false);
             return;
         }
 
@@ -150,6 +167,7 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
                 generatePdfFile(characterSheetAsPdf.getAbsolutePath());
                 root.post(() -> {
                     if (!isAdded() || getContext() == null || getActivity() == null) {
+                        setLoadingInProgress(false);
                         return;
                     }
                     final Intent shareIntent = new Intent();
@@ -169,8 +187,26 @@ public abstract class PdfVisualizationFragment extends Fragment implements Visua
                         context.grantUriPermission(packageName, contentUri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     }
                     startActivity(chooser);
+                    setLoadingInProgress(false);
                 });
             });
+        } else {
+            setLoadingInProgress(false);
+        }
+    }
+
+    private void setLoadingInProgress(boolean inProgress) {
+        loadingInProgress = inProgress;
+        if (shareButton != null) {
+            shareButton.setEnabled(!inProgress);
+            shareButton.setAlpha(inProgress ? 0.55f : 1.0f);
+        }
+        if (generationOverlay != null) {
+            generationOverlay.setVisibility(inProgress ? View.VISIBLE : View.GONE);
+            generationOverlay.setClickable(inProgress);
+        }
+        if (generationProgress != null) {
+            generationProgress.setVisibility(inProgress ? View.VISIBLE : View.GONE);
         }
     }
 
