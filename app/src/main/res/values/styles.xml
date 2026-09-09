@@ -37,7 +37,7 @@
         <item name="windowNoTitle">true</item>
     </style>
 
-    <style name="Theme.App.PopupOverlay" parent="ThemeOverlay.AppCompat.Light" />
+    <style name="Theme.App.PopupOverlay" parent="ThemeOverlay.AppCompat.DayNight" />
 
     <style name="ToolbarCard" parent="ThemeOverlay.AppCompat.ActionBar">
         <item name="colorPrimary">@color/md_theme_onSecondaryContainer</item>
@@ -46,7 +46,7 @@
 
     <style name="SmallToolbarCard" parent="ToolbarCard">
         <item name="colorPrimary">@color/md_theme_onSecondaryContainer</item>
-        <item name="android:textColorPrimary">#000000</item>
+        <item name="android:textColorPrimary">@color/md_theme_onSurface</item>
     </style>
 
     <style name="Card.Title" parent="TextAppearance.Widget.AppCompat.Toolbar.Title">

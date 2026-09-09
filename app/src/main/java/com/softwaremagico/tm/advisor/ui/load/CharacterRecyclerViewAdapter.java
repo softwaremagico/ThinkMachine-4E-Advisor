@@ -83,6 +83,9 @@ public class CharacterRecyclerViewAdapter extends RecyclerView
 
     @Override
     public void onBindViewHolder(CharacterEntityViewHolder holder, int position) {
+        if (position < 0 || position >= dataSet.size()) {
+            return;
+        }
         holder.cardView.setSelected(selectedPosition == position);
         holder.update(dataSet.get(position));
     }
@@ -93,7 +96,7 @@ public class CharacterRecyclerViewAdapter extends RecyclerView
     }
 
     public CharacterEntity getSelectedItem() {
-        return selectedPosition == RecyclerView.NO_POSITION ? null : dataSet.get(selectedPosition);
+        return selectedPosition == RecyclerView.NO_POSITION || selectedPosition >= dataSet.size() ? null : dataSet.get(selectedPosition);
     }
 
     public void addClosePopUpListener(ClosePopUpListener listener) {
@@ -155,7 +158,11 @@ public class CharacterRecyclerViewAdapter extends RecyclerView
                 CharacterHandler.getInstance().delete(cardView.getContext(), characterEntity);
                 final int index = dataSet.indexOf(characterEntity);
                 SnackbarGenerator.getInfoMessage(cardView, R.string.character_deleted_correctly, R.string.undo, v -> {
-                    dataSet.add(index, characterEntity);
+                    if (index >= 0 && index <= dataSet.size()) {
+                        dataSet.add(index, characterEntity);
+                    } else {
+                        dataSet.add(characterEntity);
+                    }
                     adapter.notifyDataSetChanged();
                 }).show();
                 dataSet.remove(characterEntity);
@@ -279,6 +286,9 @@ public class CharacterRecyclerViewAdapter extends RecyclerView
 
         public void toggleDetails(View view) {
             completeDescription = cardView.findViewById(R.id.character_description_skills);
+            if (characterEntity == null || completeDescription == null) {
+                return;
+            }
             if (detailLayout.getVisibility() == View.GONE) {
                 completeDescription.setText(getExtendedDescription(characterEntity));
                 ExpandAndCollapseViewUtil.expand(detailLayout, DURATION);
@@ -292,12 +302,18 @@ public class CharacterRecyclerViewAdapter extends RecyclerView
         }
 
         private String getExtendedDescription(CharacterEntity characterEntity) {
-            if (characterEntity.getCharacterPlayer() == null) {
+            final CharacterPlayer characterPlayer = characterEntity.getCharacterPlayer();
+            if (characterPlayer == null) {
                 return "";
             }
             if (charactersDescriptions.get(characterEntity) == null) {
-                final CharacterSheet characterSheet = new CharacterSheet(characterEntity.getCharacterPlayer());
-                charactersDescriptions.put(characterEntity, characterSheet.toString());
+                try {
+                    final CharacterSheet characterSheet = new CharacterSheet(characterPlayer);
+                    charactersDescriptions.put(characterEntity, characterSheet.toString());
+                } catch (RuntimeException e) {
+                    AdvisorLog.errorMessage(this.getClass().getName(), e);
+                    return "";
+                }
             }
             return charactersDescriptions.get(characterEntity);
         }

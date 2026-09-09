@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -37,6 +38,7 @@ import com.softwaremagico.tm.advisor.ui.main.SnackbarGenerator;
 import com.softwaremagico.tm.advisor.ui.session.CharacterManager;
 import com.softwaremagico.tm.character.CharacterPlayer;
 import com.softwaremagico.tm.exceptions.InvalidXmlElementException;
+import com.softwaremagico.tm.random.character.RandomizeCharacter;
 import com.softwaremagico.tm.random.exceptions.InvalidRandomElementSelectedException;
 import com.softwaremagico.tm.random.preferences.IRandomPreference;
 
@@ -45,12 +47,19 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class RandomPreferencesFragment extends CharacterCustomFragment {
     private View root;
     private final Set<EnumSpinner> optionsAvailable = new HashSet<>();
+    private final ExecutorService backgroundExecutor = Executors.newSingleThreadExecutor();
     private EnumSpinner powerLevelSelector;
     private TranslatedEditText customLevelInput;
+    private FloatingActionButton randomButton;
+    private View generationOverlay;
+    private ProgressBar generationProgress;
+    private volatile boolean generationInProgress;
 
     private enum CustomLevelOption {
         CUSTOM
@@ -151,8 +160,13 @@ public class RandomPreferencesFragment extends CharacterCustomFragment {
                              @Nullable Bundle savedInstanceState) {
         root = inflater.inflate(R.layout.random_preferences_fragment, container, false);
 
-        final FloatingActionButton fab = root.findViewById(R.id.random);
-        fab.setOnClickListener(view -> {
+        randomButton = root.findViewById(R.id.random);
+        generationOverlay = root.findViewById(R.id.random_generation_overlay);
+        generationProgress = root.findViewById(R.id.random_generation_progress);
+        randomButton.setOnClickListener(view -> {
+            if (generationInProgress) {
+                return;
+            }
 //            if (CharacterManager.getCostCalculator().getStatus().ordinal() > CharacterProgressionStatus.IN_PROGRESS.ordinal()) {
             if (false) {
                 SnackbarGenerator.getWarningMessage(root, R.string.message_random_character_already_finished,
@@ -171,28 +185,75 @@ public class RandomPreferencesFragment extends CharacterCustomFragment {
     }
 
     private void generateCharacter() {
-        try {
-            int desiredLevel = 0;
-            if (isCustomLevelSelected()) {
-                final String levelText = customLevelInput == null ? "" : customLevelInput.getText().trim();
-                try {
-                    desiredLevel = Integer.parseInt(levelText);
-                    if (desiredLevel < 1) {
-                        SnackbarGenerator.getErrorMessage(root, R.string.message_invalid_level).show();
-                        return;
-                    }
-                } catch (RuntimeException e) {
+        final int desiredLevel;
+        if (isCustomLevelSelected()) {
+            final String levelText = customLevelInput == null ? "" : customLevelInput.getText().trim();
+            try {
+                desiredLevel = Integer.parseInt(levelText);
+                if (desiredLevel < 1) {
                     SnackbarGenerator.getErrorMessage(root, R.string.message_invalid_level).show();
                     return;
                 }
+            } catch (RuntimeException e) {
+                SnackbarGenerator.getErrorMessage(root, R.string.message_invalid_level).show();
+                return;
             }
-
-            CharacterManager.randomizeCharacter(getSelectedOptions(), desiredLevel);
-            SnackbarGenerator.getInfoMessage(root, R.string.message_random_character_success).show();
-        } catch (InvalidXmlElementException | InvalidRandomElementSelectedException e) {
-            SnackbarGenerator.getErrorMessage(root, R.string.message_random_character_error).show();
-            AdvisorLog.errorMessage(this.getClass().getName(), e);
+        } else {
+            desiredLevel = 0;
         }
+        final Set<IRandomPreference> selectedOptions = getSelectedOptions();
+        setGenerationInProgress(true);
+        backgroundExecutor.execute(() -> {
+            try {
+                final RandomizeCharacter randomizeCharacter = new RandomizeCharacter(CharacterManager.getSelectedCharacter(), desiredLevel,
+                        selectedOptions.toArray(new IRandomPreference[0]));
+                randomizeCharacter.createCharacter();
+                runOnUiThreadSafely(() -> {
+                    CharacterManager.setSelectedCharacter(CharacterManager.getSelectedCharacter());
+                    setGenerationInProgress(false);
+                    SnackbarGenerator.getInfoMessage(root, R.string.message_random_character_success).show();
+                });
+            } catch (InvalidXmlElementException | InvalidRandomElementSelectedException e) {
+                runOnUiThreadSafely(() -> {
+                    setGenerationInProgress(false);
+                    SnackbarGenerator.getErrorMessage(root, R.string.message_random_character_error).show();
+                });
+                AdvisorLog.errorMessage(this.getClass().getName(), e);
+            }
+        });
+    }
+
+    private void setGenerationInProgress(boolean inProgress) {
+        generationInProgress = inProgress;
+        if (randomButton != null) {
+            randomButton.setEnabled(!inProgress);
+            randomButton.setAlpha(inProgress ? 0.55f : 1.0f);
+        }
+        if (generationOverlay != null) {
+            generationOverlay.setVisibility(inProgress ? View.VISIBLE : View.GONE);
+            generationOverlay.setClickable(inProgress);
+        }
+        if (generationProgress != null) {
+            generationProgress.setVisibility(inProgress ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void runOnUiThreadSafely(Runnable runnable) {
+        final androidx.fragment.app.FragmentActivity activity = getActivity();
+        if (activity == null || !isAdded()) {
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            if (isAdded()) {
+                runnable.run();
+            }
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        backgroundExecutor.shutdownNow();
+        super.onDestroy();
     }
 
     public Set<IRandomPreference> getSelectedOptions() {

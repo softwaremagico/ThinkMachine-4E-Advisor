@@ -72,10 +72,11 @@ public class LoadCharacter extends DialogFragment {
                 characterEntities = Collections.emptyList();
             }
             final List<CharacterEntity> loadedCharacterEntities = characterEntities;
-            if (getActivity() == null || !isAdded()) {
+            final androidx.fragment.app.FragmentActivity activity = getActivity();
+            if (activity == null || !isAdded()) {
                 return;
             }
-            getActivity().runOnUiThread(() -> {
+            activity.runOnUiThread(() -> {
                 if (!isAdded()) {
                     return;
                 }

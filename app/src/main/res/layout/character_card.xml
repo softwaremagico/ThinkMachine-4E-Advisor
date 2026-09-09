@@ -34,7 +34,7 @@
             android:layout_height="wrap_content"
             android:subtitle="Faction"
             android:titleTextColor="@color/md_theme_onSecondaryContainer"
-            app:popupTheme="@style/Theme.AppCompat.Light"
+            app:popupTheme="@style/Theme.App.PopupOverlay"
             app:subtitleTextAppearance="@style/Card.Subtitle"
             app:theme="@style/SmallToolbarCard"
             app:titleTextAppearance="@style/Card.Title" />
