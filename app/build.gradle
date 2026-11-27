@@ -95,6 +95,8 @@ android {
         debug {
             minifyEnabled false
             versionNameSuffix "-debug"
+            // Produces coverage.ec on the device for the instrumented UI suite.
+            testCoverageEnabled true
         }
     }
     compileOptions {
@@ -146,7 +148,8 @@ tasks.register('jacocoTestReport', JacocoReport) {
     sourceDirectories.setFrom(files(['src/main/java']))
     executionData.setFrom(fileTree(dir: buildDir, includes: [
             'jacoco/testDebugUnitTest.exec',
-            'outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec'
+            'outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec',
+            'coverage/instrumentation.ec'
     ]))
 }
 
