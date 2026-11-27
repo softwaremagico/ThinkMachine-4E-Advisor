@@ -90,8 +90,12 @@ public abstract class CharacterDefinitionFragment<T extends CharacterDefinitionS
             if (perksOptionsLayouts != null && perksOptionsLayouts.get(definitionStep) != null) {
                 perksOptionsLayouts.get(definitionStep).setElements(PerkOption.class, new ArrayList<>(definitionStep.getCharacterAvailablePerksOptions()),
                         characterDefinitionStepSelection.getSelectedPerksOptions(), disabled, nullAllowed, mViewModel.getCharacterPlayer());
-                perksOptionsLayouts.get(definitionStep).addElementsSelectedListener(selections ->
-                        CharacterManager.launchPerkUpdatedListeners(mViewModel.getCharacterPlayer()));
+                perksOptionsLayouts.get(definitionStep).addElementsSelectedListener(selections -> {
+                    // A selected perk can restrict other perks. Rebuild the options so their
+                    // enabled state reflects the current character (e.g. Noble Title ranks).
+                    perksOptionsLayouts.get(definitionStep).refreshOptions();
+                    CharacterManager.launchPerkUpdatedListeners(mViewModel.getCharacterPlayer());
+                });
             }
             if (materialAwardsLayouts != null && materialAwardsLayouts.get(definitionStep) != null) {
                 if (definitionStep.getMaterialAwards() != null && !definitionStep.getMaterialAwards().isEmpty() && characterDefinitionStepSelection.getSelectedMaterialAwards() != null) {

@@ -45,6 +45,8 @@ import com.softwaremagico.tm.character.callings.Calling;
 import com.softwaremagico.tm.character.callings.CallingFactory;
 import com.softwaremagico.tm.character.factions.Faction;
 import com.softwaremagico.tm.character.factions.FactionFactory;
+import com.softwaremagico.tm.character.perks.Affliction;
+import com.softwaremagico.tm.character.perks.AfflictionFactory;
 import com.softwaremagico.tm.character.planets.Planet;
 import com.softwaremagico.tm.character.planets.PlanetFactory;
 import com.softwaremagico.tm.character.specie.Specie;
@@ -76,6 +78,7 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
     private ElementSpinner<Faction> factionsSelector;
     private ElementSpinner<Calling> callingSelector;
     private ElementSpinner<Planet> planetSelector;
+    private ElementSpinner<Affliction> afflictionSelector;
     private TranslatedEditText levelTextEditor;
     private boolean updatingCharacter = false;
 
@@ -215,6 +218,7 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
         factionsSelector = root.findViewById(R.id.character_faction);
         callingSelector = root.findViewById(R.id.character_calling);
         planetSelector = root.findViewById(R.id.character_planet);
+        afflictionSelector = root.findViewById(R.id.character_affliction);
         levelTextEditor = root.findViewById(R.id.character_level);
         levelTextEditor.setAsNumberEditor();
         CharacterManager.addLevelUpdatedListeners((characterPlayer) -> {
@@ -233,6 +237,7 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
             factionsSelector.setOnItemSelectedListener(null);
             callingSelector.setOnItemSelectedListener(null);
             planetSelector.setOnItemSelectedListener(null);
+            afflictionSelector.setOnItemSelectedListener(null);
 
             //Storing old selected value.
             final Specie selectedSpecie = specieSelector.getSelection();
@@ -240,6 +245,7 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
             final Faction selectedFaction = factionsSelector.getSelection();
             final Calling selectedCalling = callingSelector.getSelection();
             final Planet selectedPlanet = planetSelector.getSelection();
+            final Affliction selectedAffliction = afflictionSelector.getSelection();
 
             //Create new adapter with the new settings.
             createSpecieSpinner(characterPlayer, !characterPlayer.getSettings().isOnlyOfficialAllowed());
@@ -247,6 +253,7 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
             createFactionSpinner(characterPlayer, !characterPlayer.getSettings().isOnlyOfficialAllowed());
             createCallingSpinner(characterPlayer, !characterPlayer.getSettings().isOnlyOfficialAllowed());
             createPlanetSpinner(characterPlayer, !characterPlayer.getSettings().isOnlyOfficialAllowed());
+            createAfflictionSpinner(characterPlayer, !characterPlayer.getSettings().isOnlyOfficialAllowed());
 
             //Recovering old selected value.
             specieSelector.setSelection(selectedSpecie);
@@ -254,6 +261,7 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
             factionsSelector.setSelection(selectedFaction);
             callingSelector.setSelection(selectedCalling);
             planetSelector.setSelection(selectedPlanet);
+            afflictionSelector.setSelection(selectedAffliction);
         }
     }
 
@@ -287,6 +295,7 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
         factionsSelector.setSelection(FactionFactory.getInstance().getElement(character.getFaction()));
         callingSelector.setSelection(CallingFactory.getInstance().getElement(character.getCalling()));
         planetSelector.setSelection(PlanetFactory.getInstance().getElement(character.getInfo().getPlanet()));
+        afflictionSelector.setSelection(character.getAffliction());
         levelTextEditor.setText(character.getLevel() + "");
 
         updateSettings(character);
@@ -638,6 +647,45 @@ public class CharacterInfoFragmentCharacter extends CharacterCustomFragment impl
             public void onNothingSelected(AdapterView<?> parentView) {
                 CharacterManager.setPlanet(null);
                 updateSpinnersStatus();
+            }
+        });
+    }
+
+    private void createAfflictionSpinner(CharacterPlayer characterPlayer, boolean nonOfficial) {
+        final Activity activity = getActivity();
+        if (activity == null || characterPlayer == null) {
+            return;
+        }
+        final List<Affliction> options = new ArrayList<>();
+        try {
+            options.addAll(AfflictionFactory.getInstance().getElements().stream()
+                    .filter(affliction -> nonOfficial || affliction.isOfficial()).toList());
+        } catch (InvalidXmlElementException e) {
+            AdvisorLog.errorMessage(this.getClass(), e);
+        }
+        options.sort(null);
+        options.add(0, null);
+        afflictionSelector.setAdapter(new ElementAdapter<>(activity, options, false, Affliction.class) {
+            @Override
+            public boolean isEnabled(int position) {
+                final Affliction affliction = getItem(position);
+                return affliction == null || !characterPlayer.getSettings().isRestrictionsChecked()
+                        || !affliction.getRestrictions().isRestricted(characterPlayer);
+            }
+        });
+        afflictionSelector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
+                if (updatingCharacter) {
+                    return;
+                }
+                final Affliction affliction = getSafeElementAt(options, position);
+                CharacterManager.setAffliction(affliction);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parentView) {
+                // Keep the last valid affliction.
             }
         });
     }

@@ -165,7 +165,12 @@
             android:ems="10"
             custom:translation="planet" />
 
-
+        <com.softwaremagico.tm.advisor.ui.components.ElementSpinner
+            android:id="@+id/character_affliction"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ems="10"
+            custom:translation="affliction" />
 
     </LinearLayout>
 

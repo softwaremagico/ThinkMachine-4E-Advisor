@@ -31,6 +31,13 @@ public class OptionSelectorLayout<E extends Element, O extends Option<E>> extend
     private final Set<ElementsSizeUpdatedListener> optionsSizeUpdatedListeners = new HashSet<>();
     private final Set<ElementsSelectedListener> elementsSelectedUpdatedListeners = new HashSet<>();
 
+    private Class<O> optionClass;
+    private List<OptionSelector<E, O>> optionSelectors;
+    private List<CharacterSelectedElement> selections;
+    private boolean disabled;
+    private boolean nullAllowed;
+    private CharacterPlayer characterPlayer;
+
     public interface ElementsSizeUpdatedListener {
         void sizeChanged(int size);
     }
@@ -67,29 +74,94 @@ public class OptionSelectorLayout<E extends Element, O extends Option<E>> extend
         elementsSelectedUpdatedListeners.add(listener);
     }
 
-
     public void setElements(Class<O> clazz, List<OptionSelector<E, O>> optionSelectors,
                             List<CharacterSelectedElement> selections, boolean disabled, boolean nullAllowed, CharacterPlayer characterPlayer) {
-        super.removeAllViews();
-        for (int i = 0; i < optionSelectors.size(); i++) {
-            //selections.get(i).getSelections().clear();
-            final ElementSpinner<O> spinner = createSpinner(clazz, optionSelectors.get(i), selections.get(i).getSelections(), false, disabled, nullAllowed, characterPlayer);
-            if (spinner != null) {
-                super.addView(spinner);
-            }
-        }
+        this.optionClass = clazz;
+        this.optionSelectors = optionSelectors;
+        this.selections = selections;
+        this.disabled = disabled;
+        this.nullAllowed = nullAllowed;
+        this.characterPlayer = characterPlayer;
+        buildSpinners();
         launchElementsSizeUpdatedListeners(optionSelectors);
     }
 
-    //Currently only one option is allowed.
-    private ElementSpinner<O> createSpinner(Class<O> clazz, OptionSelector<E, O> optionSelector, Collection<Selection> selections,
-                                            boolean nonOfficial, boolean disabled, boolean nullAllowed, CharacterPlayer characterPlayer) {
-        if (getContext() == null || optionSelector == null) {
+    /**
+     * Rebuilds the spinners with the current restrictions. The selection callbacks are installed
+     * after restoring each selection, so rebuilding never changes the stored selections.
+     */
+    public void refreshOptions() {
+        if (optionSelectors != null && selections != null) {
+            buildSpinners();
+        }
+    }
+
+    /**
+     * Rebuilds outside the selection callback to avoid modifying the view while dispatching it.
+     */
+    private void scheduleRefresh() {
+        post(this::buildSpinners);
+    }
+
+    private void buildSpinners() {
+        super.removeAllViews();
+        for (int i = 0; i < optionSelectors.size() && i < selections.size(); i++) {
+            final OptionSelector<E, O> optionSelector = optionSelectors.get(i);
+            final CharacterSelectedElement selectedElement = selections.get(i);
+            // A selector can require more than one option (e.g. Psychic/Theurgist capabilities).
+            final int totalOptions = Math.max(1, optionSelector.getTotalOptions());
+            for (int slot = 0; slot < totalOptions; slot++) {
+                final ElementSpinner<O> spinner = createSpinner(optionClass, optionSelector, selectedElement,
+                        slot, totalOptions, disabled, nullAllowed, characterPlayer);
+                if (spinner != null) {
+                    super.addView(spinner);
+                }
+            }
+        }
+    }
+
+    private List<O> getAvailableOptions(OptionSelector<E, O> optionSelector, CharacterSelectedElement selectedElement, int slot) {
+        final List<O> options = new ArrayList<>(optionSelector.getOptions());
+        final List<Selection> currentSelections = selectedElement.getSelections();
+        for (int i = 0; i < currentSelections.size(); i++) {
+            // The option selected in this slot is still available, the others are not.
+            final Selection selected = currentSelections.get(i);
+            if (i != slot && selected != null && !selected.isRepeatable()) {
+                options.removeIf(option -> matches(selected, option));
+            }
+        }
+        Collections.sort(options);
+        return options;
+    }
+
+    private boolean matches(Selection selection, O option) {
+        if (selection == null || option == null || option.getId() == null) {
+            return false;
+        }
+        if (!Objects.equals(selection.getId(), option.getId())) {
+            return false;
+        }
+        if (option instanceof CapabilityOption capabilityOption) {
+            return Objects.equals(selection.getSpecialization(), capabilityOption.getSelectedSpecialization());
+        }
+        return selection.getSpecialization() == null;
+    }
+
+    private Selection createSelection(O option) {
+        if (option instanceof CapabilityOption capabilityOption) {
+            return new Selection(option, capabilityOption.getSelectedSpecialization());
+        }
+        return new Selection(option);
+    }
+
+    private ElementSpinner<O> createSpinner(Class<O> clazz, OptionSelector<E, O> optionSelector,
+                                            CharacterSelectedElement selectedElement, int slot, int totalOptions,
+                                            boolean disabled, boolean nullAllowed, CharacterPlayer characterPlayer) {
+        if (getContext() == null || optionSelector == null || clazz == null) {
             return null;
         }
-        ElementSpinner<O> elementSelector = new ElementSpinner<>(getContext());
-        final List<O> options = new ArrayList<>(optionSelector.getOptions());
-        Collections.sort(options);
+        final ElementSpinner<O> elementSelector = new ElementSpinner<>(getContext());
+        final List<O> options = getAvailableOptions(optionSelector, selectedElement, slot);
 
         elementSelector.setAdapter(new ElementAdapter<>(getContext(), options, nullAllowed, clazz) {
             @Override
@@ -104,62 +176,46 @@ public class OptionSelectorLayout<E extends Element, O extends Option<E>> extend
             }
         });
 
+        // Restore the stored selection before attaching the listener, so rebuilding the
+        // spinners cannot be interpreted as a new user selection.
+        final List<Selection> currentSelections = selectedElement.getSelections();
+        if (slot < currentSelections.size() && !options.isEmpty()) {
+            elementSelector.setSelection(options.stream().filter(option -> matches(currentSelections.get(slot), option))
+                    .findFirst().orElse(null));
+        } else if (totalOptions == 1 && options.size() == 1 && options.get(0) != null) {
+            elementSelector.setSelection(options.get(0));
+            elementSelector.setEnabled(false);
+        }
+
         elementSelector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parentView, View selectedItemView, int position, long id) {
-                if (position < 0 || position >= options.size()) {
-                    if (selections != null) {
-                        selections.clear();
-                    }
-                    launchElementsSelectedListener(selections);
+                final O selectedOption = position >= 0 && position < options.size() ? options.get(position) : null;
+                final Selection newSelection = selectedOption == null || selectedOption.getId() == null
+                        ? null : createSelection(selectedOption);
+                final Selection previousSelection = slot < currentSelections.size() ? currentSelections.get(slot) : null;
+                if (Objects.equals(previousSelection, newSelection)) {
                     return;
                 }
-                if (optionSelector.getTotalOptions() <= 1) {
-                    if (selections != null) {
-                        selections.clear();
+                if (newSelection == null) {
+                    if (slot < currentSelections.size()) {
+                        currentSelections.remove(slot);
                     }
-                }
-                final O selectedOption = options.get(position);
-                if (selectedOption == null || selectedOption.getId() == null) {
-                    if (selections != null) {
-                        selections.clear();
-                    }
+                } else if (slot < currentSelections.size()) {
+                    currentSelections.set(slot, newSelection);
                 } else {
-                    if (selectedOption instanceof CapabilityOption) {
-                        if (selections != null) {
-                            selections.add(new Selection(selectedOption, ((CapabilityOption) selectedOption).getSelectedSpecialization()));
-                        }
-                    } else {
-                        if (selections != null) {
-                            selections.add(new Selection(selectedOption));
-                        }
-                    }
+                    currentSelections.add(newSelection);
                 }
-                launchElementsSelectedListener(selections);
+                // Options already selected in another slot must disappear from this one.
+                scheduleRefresh();
+                launchElementsSelectedListener(currentSelections);
             }
 
             @Override
             public void onNothingSelected(AdapterView<?> parentView) {
-                if (selections != null) {
-                    selections.clear();
-                }
+                // Nothing to do. The spinner keeps the last valid selection.
             }
-
         });
-
-        //Refresh selections.
-        if (options.size() > 1) {
-            //Set Selection.
-            if (selections != null && !selections.isEmpty()) {
-                elementSelector.setSelection(options.stream().filter(o -> Objects.equals(o.getId(), selections.iterator().next().getId())).findFirst().orElse(null));
-            }
-        } else if (!options.isEmpty()) {
-           O selectedOption = options.get(0);
-           if (selectedOption != null) {
-               elementSelector.setSelection(selectedOption);
-               elementSelector.setEnabled(false);
-           }
-        }
 
         return elementSelector;
     }

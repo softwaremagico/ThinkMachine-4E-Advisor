@@ -180,7 +180,7 @@ public class ElementDescriptionDialog<T extends Element> extends DialogFragment 
         if (element.getRestrictions().isRaisedInSpace()) {
             restrictionsList.append("<li>").append(getString(R.string.raised_in_space)).append("</li>");
         }
-        if (!restrictionsList.isEmpty()) {
+        if (restrictionsList.length() > 0) {
             restrictions.append("<p><b>").append(getString(R.string.restrictions)).append("</b></p>");
             restrictions.append("<ul>").append(restrictionsList).append("</ul>");
         }

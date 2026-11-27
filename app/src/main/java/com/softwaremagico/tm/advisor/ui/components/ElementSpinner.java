@@ -72,6 +72,10 @@ public class ElementSpinner<E extends Element> extends HelpElement<E> {
 
     public void setOnItemSelectedListener(AdapterView.OnItemSelectedListener onItemSelectedListener) {
         selector = findViewById(R.id.spinner);
+        if (onItemSelectedListener == null) {
+            selector.setOnItemSelectedListener(null);
+            return;
+        }
         selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {

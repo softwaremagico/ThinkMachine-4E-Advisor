@@ -19,6 +19,7 @@ import com.softwaremagico.tm.character.Gender;
 import com.softwaremagico.tm.character.callings.Calling;
 import com.softwaremagico.tm.character.characteristics.CharacteristicName;
 import com.softwaremagico.tm.character.factions.Faction;
+import com.softwaremagico.tm.character.perks.Affliction;
 import com.softwaremagico.tm.character.planets.Planet;
 import com.softwaremagico.tm.character.specie.Specie;
 import com.softwaremagico.tm.character.upbringing.Upbringing;
@@ -430,6 +431,13 @@ public final class CharacterManager {
                 getSelectedCharacter().getInfo().setPlanet((String) null);
             }
             launchCharacterPlanetUpdatedListeners(getSelectedCharacter());
+        }
+    }
+
+    public static void setAffliction(Affliction affliction) {
+        if (!Objects.equals(getSelectedCharacter().getAffliction(), affliction)) {
+            getSelectedCharacter().setAffliction(affliction);
+            launchCharacterUpdatedListeners(getSelectedCharacter());
         }
     }
 
